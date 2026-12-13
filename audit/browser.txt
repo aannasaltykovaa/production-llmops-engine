@@ -1,0 +1,11 @@
+200 CACHE MISS · 2.32 ms · $0.000000 Source: Local example · Similarity: — · Input: 0 · Output: 0 · Tokens saved: 0
+200 CACHE HIT · 1.24 ms · $0.000000 Source: Redis · Similarity: 0.99601244926453 · Input: 0 · Output: 0 · Tokens saved: 0
+200 CACHE BYPASS · 1.28 ms · $0.000000 Source: Local example · Similarity: — · Input: 0 · Output: 0 · Tokens saved: 0
+Queries
+3
+Cache hit rate
+33.3%
+Est. time saved
+0.000 s
+Est. API savings
+$0.000000

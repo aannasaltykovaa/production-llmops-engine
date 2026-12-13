@@ -1,0 +1,36 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0 -- ./.venv311/bin/python
+rootdir: .
+configfile: pyproject.toml
+plugins: asyncio-1.5.0, anyio-4.16.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 22 items
+
+tests/test_health_e2e.py::test_health PASSED
+tests/test_health_e2e.py::test_latency Warm backend hit (ms) 0.9325639999815394
+PASSED
+tests/test_health_e2e.py::test_invalid PASSED
+tests/test_health_e2e.py::test_home PASSED
+tests/test_health_e2e.py::test_access PASSED
+tests/test_health_e2e.py::test_redis_unavailable PASSED
+tests/test_semantic_cache.py::test_exact PASSED
+tests/test_semantic_cache.py::test_paraphrase[pair0] How do I request access to the staging Kubernetes cluster? 0.99601244926453
+PASSED
+tests/test_semantic_cache.py::test_paraphrase[pair1] How do I reset my password? 0.99560517072678
+PASSED
+tests/test_semantic_cache.py::test_paraphrase[pair2] How do I request vacation leave? 0.9766709804535
+PASSED
+tests/test_semantic_cache.py::test_dissimilar PASSED
+tests/test_semantic_cache.py::test_private[How do I reset my password? 123456] PASSED
+tests/test_semantic_cache.py::test_private[What time is it now?] PASSED
+tests/test_semantic_cache.py::test_private[Check my order] PASSED
+tests/test_semantic_cache.py::test_private[status] PASSED
+tests/test_semantic_cache.py::test_private[How do I reset my password? ann@example.com] PASSED
+tests/test_semantic_cache.py::test_force_refresh PASSED
+tests/test_semantic_cache.py::test_boundary PASSED
+tests/test_semantic_cache.py::test_expiration PASSED
+tests/test_tracing.py::test_context PASSED
+tests/test_tracing.py::test_private_trace PASSED
+tests/test_tracing.py::test_otlp_transport PASSED
+
+============================== 22 passed in 2.12s ==============================

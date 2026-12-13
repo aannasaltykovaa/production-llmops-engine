@@ -1,0 +1,79 @@
+import asyncio, hashlib, re, json
+from functools import lru_cache
+import numpy as np
+import onnxruntime as ort
+from tokenizers import Tokenizer
+from redis.exceptions import ResponseError
+
+# Public runbook topics only. Other requests always bypass the shared cache.
+topics = {
+    "staging": ("How do I request access to the staging Kubernetes cluster?",
+                "What is the procedure to get permissions for the staging k8s environment?"),
+    "password": ("How do I reset my password?", "What are the steps to change my login password?"),
+    "vacation": ("How do I request vacation leave?", "What is the procedure for requesting vacation leave?")
+}
+
+def normalize(q):
+    return re.sub(r"[^a-z ]","",q.lower()).strip()
+
+def topic(q):
+    return next((name for name,pair in topics.items() if normalize(q) in map(normalize,pair)),None)
+
+class Encoder:
+    def __init__(self):
+        options=ort.SessionOptions()
+        options.intra_op_num_threads=2
+        self.model=ort.InferenceSession("models/model.onnx",options,providers=["CPUExecutionProvider"])
+        self.tokenizer=Tokenizer.from_file("models/tokenizer.json")
+
+    @lru_cache(maxsize=256)
+    def encode(self,q):
+        t=self.tokenizer.encode(q)
+        inputs={name:np.array([v],dtype=np.int64) for name,v in
+                zip(("input_ids","attention_mask","token_type_ids"),(t.ids,t.attention_mask,t.type_ids))}
+        vector=self.model.run(None,inputs)[0][0].mean(axis=0)
+        return (vector/np.linalg.norm(vector)).astype("<f4").tobytes()
+
+class SemanticCache:
+    def __init__(self,db,encoder,threshold=.95,scope="default"):
+        self.db,self.encoder,self.threshold=db,encoder,threshold
+        self.index="ops"+hashlib.sha256(scope.encode()).hexdigest()[:16]
+        self.prefix=self.index+":"
+
+    async def setup(self):
+        try:
+            await self.db.execute_command("FT.CREATE",self.index,"ON","HASH","PREFIX",1,self.prefix,
+                "SCHEMA","embedding","VECTOR","HNSW",10,"TYPE","FLOAT32","DIM",384,
+                "DISTANCE_METRIC","COSINE","M",16,"EF_CONSTRUCTION",200)
+        except ResponseError as exc:
+            if "index already exists" not in str(exc).lower():
+                raise
+
+    async def vector(self,q):
+        return await asyncio.to_thread(self.encoder.encode,q)
+
+    async def get(self,query_text):
+        name=topic(query_text)
+        if not name:
+            return None
+        v=await self.vector(query_text)
+        rows=await self.db.execute_command("FT.SEARCH",self.index,"*=>[KNN 1 @embedding $v AS dist]",
+            "PARAMS",2,"v",v,"SORTBY","dist","RETURN",3,"dist","payload","topic","DIALECT",2)
+        if not rows[0] or not rows[2]:
+            return None
+        row=dict(zip(rows[2][::2],rows[2][1::2]))
+        score=1-float(row[b"dist"])
+        hit=score>=self.threshold and row[b"topic"].decode()==name
+        return dict(cached=hit,similarity=score,**(json.loads(row[b"payload"]) if hit else {}))
+
+    async def set(self,query_text,response_text,tokens_used,ttl=86400,**details):
+        name=topic(query_text)
+        if not name:
+            return
+        key=self.prefix+name
+        data=dict(response=response_text,tokens_saved=tokens_used,**details)
+        mapping={"embedding":await self.vector(query_text),"topic":name,"text":query_text,"payload":json.dumps(data)}
+        async with self.db.pipeline(transaction=True) as pipe:
+            pipe.hset(key,mapping=mapping)
+            pipe.expire(key,ttl)
+            await pipe.execute()

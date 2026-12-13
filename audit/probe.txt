@@ -1,0 +1,10 @@
+How do I request access to the staging Kubernetes cluster? '' 0.7401977
+How do I request access to the staging Kubernetes cluster? 'How do I request access to the staging Kubernetes cluster? ' 0.93560463
+How do I request access to the staging Kubernetes cluster? 'How do I request access to the staging Kubernetes cluster? What is the procedure to get permissions for the staging k8s environment? ' 0.99051034
+How do I reset my password? '' 0.8955795
+How do I reset my password? 'How do I reset my password? ' 0.9710562
+How do I reset my password? 'How do I reset my password? What are the steps to change my login password? ' 0.9920768
+How do I request vacation leave? '' 0.92725146
+How do I request vacation leave? 'How do I request vacation leave? ' 0.9574865
+How do I request vacation leave? 'How do I request vacation leave? What is the procedure for requesting vacation leave? ' 0.9902275
+password

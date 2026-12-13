@@ -1,0 +1,11 @@
+.Warm backend hit (ms) 0.6276749999756248
+.............F
+=================================== FAILURES ===================================
+_________________________________ test_context _________________________________
+tests/test_tracing.py:13: in test_context
+    root=spans["Agent run"]
+         ^^^^^^^^^^^^^^^^^^
+E   KeyError: 'Agent run'
+=========================== short test summary info ============================
+FAILED tests/test_tracing.py::test_context - KeyError: 'Agent run'
+1 failed, 14 passed in 0.38s

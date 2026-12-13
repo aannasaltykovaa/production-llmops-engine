@@ -1,0 +1,19 @@
+services:
+  api:
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD before deploying}
+  proxy:
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443"]
+    networks: [public]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN to your DNS hostname}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  tls:

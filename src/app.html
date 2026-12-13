@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Operations assistant</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f7;color:#162f40;font:16px/1.55 system-ui}main{max-width:1110px;margin:auto;padding:4vh 4%}header,.row,.stats{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}h1{letter-spacing:-1.3px;font-size:34px}h2{font-size:19px;margin:0 0 15px}small,label,summary{color:#496372}.stats{padding:18px 0 24px;border-top:1px solid #cad6dc}.stats div{min-width:110px}.stats b{display:block;font-size:26px;font-weight:600}.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:20px}article{padding:24px;background:white;border:1px solid #dbe3e7;border-radius:14px}textarea,select,button{font:inherit;color:inherit;border:1px solid #bacbd1;border-radius:8px;padding:11px}textarea,select{width:100%;margin:8px 0 14px;display:block}select{background:white;font-size:15px}button{background:#00685f;color:white;font-weight:600;cursor:pointer;padding:10px 20px}button:disabled{opacity:.6}input{accent-color:#00685f}#badge,#mode{background:#e1f4ec;color:#00685f;font-size:14px;font-weight:700;padding:5px 10px;border-radius:6px}#badge:empty{display:none}#answer{white-space:pre-wrap;overflow-wrap:anywhere}#details{font:14px/1.8 system-ui;color:#455b67}hr{border:none;border-top:1px solid #dee6eb;margin:22px 0}summary,a{cursor:pointer;color:#00685f}#trace{overflow-wrap:anywhere}#bars div{font-size:14px;margin-top:13px}i{display:block;height:7px;border-radius:4px;background:#147d77;min-width:2px}#bars span{float:right}details{margin-top:18px}p{margin:12px 0}@media(max-width:780px){.grid{grid-template-columns:1fr}h1{font-size:26px}.stats div{width:43%}}
+</style>
+<main><header><h1>Operations assistant</h1><span id="mode">Connecting…</span></header>
+<div class="stats"><div>Queries<b id="count">0</b></div><div>Cache hit rate<b id="rate">0%</b></div><div>Est. time saved<b id="sec">0 s</b></div><div>Est. API savings<b id="usd">$0</b></div></div>
+<div class="grid"><article><h2>Ask about operations</h2>
+<form id="form"><label>Runbook examples<select id="examples"><option value="">Choose a question</option></select></label>
+<label>Question<textarea id="q" rows="3" required maxlength="1500">How do I request access to the staging Kubernetes cluster?</textarea></label>
+<div class="row"><label><input type="checkbox" id="force"> Force Cache Bypass</label><button id="send">Send request</button></div></form>
+<hr><div id="badge"></div><p aria-live="polite" id="answer">Select a runbook question or ask for the current time.</p><div id="details"></div></article>
+<article><h2>Trace inspector</h2><small id="trace">Send a request to inspect its spans.</small><div id="bars"></div><details><summary>Trace details</summary><p><a id="link" hidden target="_blank" rel="noopener">Open trace in Langfuse</a></p><small id="info"></small></details></article></div>
+<p><small>Use sample data only. Live mode sends requests to OpenAI. Shared caching applies to approved public FAQs only.</small></p></main>
+<script>
+const el=id=>document.getElementById(id), set=(id,t)=>el(id).textContent=t;
+const session=sessionStorage.sid ||= crypto.randomUUID?.() || String(Date.now());
+for(const [label,text] of Object.entries({"Staging access":el("q").value,"Staging access · paraphrase":"What is the procedure to get permissions for the staging k8s environment?","Password reset":"How do I reset my password?","Password reset · paraphrase":"What are the steps to change my login password?","Vacation leave":"How do I request vacation leave?","Vacation leave · paraphrase":"What is the procedure for requesting vacation leave?","Clock · always bypass":"What is the time right now?"}))el("examples").add(new Option(label,text));
+el("examples").onchange=e=>{if(e.target.value)el("q").value=e.target.value};
+async function get(path,options){const r=await fetch(path,options),d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Request failed. Check the input or service health.");return d}
+async function stats(){const m=await get('/metrics');set('count',m.queries);set('rate',m.hit_rate.toFixed(1)+'%');set('sec',m.saved_seconds.toFixed(3)+' s');set('usd','$'+m.saved_usd.toFixed(6))}
+get('/health').then(h=>set("mode",h.model+" · Redis connected")).catch(()=>set('mode','Check backend'));
+stats();
+el('form').onsubmit=async e=>{
+ e.preventDefault();el("send").disabled=true;set('answer','Processing…');for(const id of ['badge','details','trace','info','bars'])set(id,'');el('link').hidden=true;
+ try{
+ const r=await get('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:el('q').value,force_refresh:el('force').checked,session_id:session})});
+ set('badge','CACHE '+r.status+' · '+r.latency_ms.toFixed(2)+' ms · $'+r.cost_usd.toFixed(6));
+ el('badge').style.background=r.cached?'#dbf6e9':'#fff0cf';
+ set('answer',r.response);
+ set('details','Source: '+(r.cached?'Redis':r.mode)+' · Similarity: '+(r.similarity??'—')+' · Input: '+r.input_tokens+' · Output: '+r.output_tokens+' · Tokens saved: '+r.tokens_saved);
+ set('trace',r.trace_id);set('info',r.trace_url?'Allow a few seconds for trace export.':'Local trace only. Configure Langfuse to view hosted traces.');
+ if(r.trace_url){el('link').href=r.trace_url;el('link').hidden=false}
+ const end=Math.max(...r.spans.map(s=>s.start_ms+s.ms));
+ for(const s of r.spans){const row=document.createElement('div'),bar=document.createElement('i'),time=document.createElement('span');time.textContent=s.ms.toFixed(2)+' ms';row.append(time,s.name,bar);bar.style.marginLeft=(100*s.start_ms/end)+'%';bar.style.width=(100*s.ms/end)+'%';el('bars').append(row)}
+ stats()
+ }catch(err){set('answer',err.message)}finally{el('send').disabled=false}
+}
+</script></html>

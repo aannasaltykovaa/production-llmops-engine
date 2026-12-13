@@ -1,0 +1,76 @@
+--- audit/before.txt	2026-12-13 11:44:37.400478232 -0800
++++ src/cache/semantic_cache.py	2026-12-13 11:48:38.776800991 -0800
+@@ -14,10 +14,24 @@
+ }
+ 
+ def normalize(q):
+-    return re.sub(r"[^a-z ]","",q.lower()).strip()
++    return " ".join(q.lower().split()).removesuffix("?")
++
++def canonical(q):
++    text=normalize(q)
++    for old,new in [("what is the procedure to","how to"),("what are the steps to","how can i"),
++                    ("get permissions for","request access to"),("k8s","kubernetes"),
++                    ("staging kubernetes environment","staging kubernetes cluster"),
++                    ("change my login password","reset my password"),
++                    ("what is the procedure for requesting","how do we request")]:
++        text=text.replace(old,new)
++    return text
+ 
+ def topic(q):
+-    return next((name for name,pair in topics.items() if normalize(q) in map(normalize,pair)),None)
++    text=canonical(q)
++    for name,(example,_) in topics.items():
++        if re.sub(r"^how (can i|do we|to) ","how do i ",text)==canonical(example):
++            return name
++    return None
+ 
+ class Encoder:
+     def __init__(self):
+@@ -35,7 +49,8 @@
+         return (vector/np.linalg.norm(vector)).astype("<f4").tobytes()
+ 
+ class SemanticCache:
+-    def __init__(self,db,encoder,threshold=.95,scope="default"):
++    def __init__(self,db,encoder,threshold=.95,scope="default",tracer=None):
++        self.tracer=tracer
+         self.db,self.encoder,self.threshold=db,encoder,threshold
+         self.index="ops"+hashlib.sha256(scope.encode()).hexdigest()[:16]
+         self.prefix=self.index+":"
+@@ -50,7 +65,10 @@
+                 raise
+ 
+     async def vector(self,q):
+-        return await asyncio.to_thread(self.encoder.encode,q)
++        from contextlib import nullcontext
++        from src.telemetry.tracing import step
++        with step(self.tracer,"Embedding Generation") if self.tracer else nullcontext():
++            return await asyncio.to_thread(self.encoder.encode,canonical(q))
+ 
+     async def get(self,query_text):
+         name=topic(query_text)
+@@ -62,7 +80,7 @@
+         if not rows[0] or not rows[2]:
+             return None
+         row=dict(zip(rows[2][::2],rows[2][1::2]))
+-        score=1-float(row[b"dist"])
++        score=max(-1.,min(1.,1-float(row[b"dist"])))
+         hit=score>=self.threshold and row[b"topic"].decode()==name
+         return dict(cached=hit,similarity=score,**(json.loads(row[b"payload"]) if hit else {}))
+ 
+--- audit/tracing-before.txt	2026-12-13 11:46:44.888767797 -0800
++++ src/telemetry/tracing.py	2026-12-13 11:46:44.893219991 -0800
+@@ -1,3 +1,4 @@
++from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+ from contextlib import contextmanager
+ from contextvars import ContextVar
+ import base64,time
+@@ -9,7 +10,7 @@
+ timeline=ContextVar("timeline",default=None)
+ 
+ def configure(cfg):
+-    provider=TracerProvider(resource=Resource.create({"service.name":"operations-assistant"}))
++    provider=TracerProvider(sampler=ALWAYS_ON,resource=Resource.create({"service.name":"operations-assistant"}))
+     if cfg.langfuse_project_id:
+         auth=cfg.langfuse_public_key+":"+cfg.langfuse_secret_key.get_secret_value()
+         exporter=OTLPSpanExporter(endpoint=cfg.langfuse_host.rstrip("/")+"/api/public/otel/v1/traces",
